@@ -186,11 +186,21 @@ async function api(action, payload) {
   return data;
 }
 function applyInit(data) {
-  Object.assign(S, { products: data.products || [], varieties: data.varieties || [], settings: data.settings || {}, annualSummary: data.annualSummary || [],
+  Object.assign(S, { products: sortProducts(data.products || []), varieties: data.varieties || [], settings: data.settings || {}, annualSummary: data.annualSummary || [],
     monthlyDone: data.monthlyDone || '',
     timeSlots: data.timeSlots || [], noshiTypes: data.noshiTypes || [],
     deliveryMethods: data.deliveryMethods || [], paymentMethods: data.paymentMethods || [],
     shippingTable: data.shippingTable || [], route: data.deliveryRoute || null });
+}
+
+/** 商品の並び：品種（商品タブの順）→ 種類（白米 → 玄米 → その他）→ 袋の小さい順 */
+function sortProducts(list) {
+  const vOrder = [], kOrder = ['白米', '玄米'];
+  list.forEach(p => { if (vOrder.indexOf(p.variety) < 0) vOrder.push(p.variety); });
+  const k = x => { const i = kOrder.indexOf(x || ''); return i < 0 ? 9 : i; };
+  return list.map((p, i) => ({ p, i })).sort((a, b) =>
+    (vOrder.indexOf(a.p.variety) - vOrder.indexOf(b.p.variety)) || (k(a.p.kind) - k(b.p.kind)) ||
+    ((a.p.bag || 0) - (b.p.bag || 0)) || (a.i - b.i)).map(x => x.p);
 }
 
 // ---------- 起動 ----------
