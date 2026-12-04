@@ -177,7 +177,16 @@ function minBag(v, filter) { const b = S.products.filter(p => p.variety === v &&
 async function api(action, payload) {
   if (DEMO) return demoApi(action, payload);
   const idToken = liff.getIDToken();
-  const res = await fetch(GAS_URL, { method: 'POST', body: JSON.stringify(Object.assign({ action, idToken }, payload)) });
+  const opt = { method: 'POST', body: JSON.stringify(Object.assign({ action, idToken }, payload)) };
+  // 画面を開くときだけ、45秒で打ち切る（注文の送信は二重注文を防ぐため打ち切らない）
+  let timer = null;
+  if (action === 'init' && window.AbortController) {
+    const ac = new AbortController(); opt.signal = ac.signal; timer = setTimeout(() => ac.abort(), 45000);
+  }
+  let res;
+  try { res = await fetch(GAS_URL, opt); }
+  catch (e) { throw new Error(e && e.name === 'AbortError' ? '通信に時間がかかっています。' : '通信できませんでした。電波の良いところでお試しください。'); }
+  finally { if (timer) clearTimeout(timer); }
   const data = await res.json();
   if (!data.ok) {
     if (data.code === 'TOKEN' && liff.isLoggedIn()) { liff.logout(); liff.login({ redirectUri: location.href }); }
@@ -212,12 +221,15 @@ async function start() {
       await liff.init({ liffId: LIFF_ID });
       if (!liff.isLoggedIn()) { liff.login({ redirectUri: location.href }); return; }
     }
-    const data = await api('init', {});
+    const slow1 = setTimeout(() => { $('loadingText').textContent = '読み込み中…（少し時間がかかっています）'; }, 6000);
+    const slow2 = setTimeout(() => { $('loadingText').textContent = '読み込み中…（混み合っています。もう少しお待ちください）'; }, 15000);
+    let data;
+    try { data = await api('init', {}); } finally { clearTimeout(slow1); clearTimeout(slow2); }
     applyInit(data); S.customer = data.customer;
     if (S.customer) renderMenu(); else openCustomer(false);
   } catch (e) {
-    show('vLoading'); $('loadingText').textContent = '';
-    showError('読み込みに失敗しました。\n' + e.message + '\n\nLINEのトーク画面から開き直してください。');
+    show('vLoading'); $('loadingText').innerHTML = '<button type="button" class="btn" onclick="location.reload()" style="max-width:260px">もう一度読み込む</button>';
+    showError('読み込みに失敗しました。\n' + e.message + '\n\n「もう一度読み込む」を押すか、LINEのトーク画面から開き直してください。');
   }
 }
 
@@ -754,6 +766,7 @@ $('btnBackForm').onclick = () => { clearError(); show('vForm'); };
 
 $('btnSubmit').onclick = async () => {
   const btn = $('btnSubmit'); btn.disabled = true; btn.textContent = '送信中…';
+  const slow = setTimeout(() => { btn.textContent = '送信中…（画面を閉じずにお待ちください）'; }, 6000);
   try {
     const data = await api('order', { order: S.order });
     const isApply = S.order.type === 'annual_apply';
@@ -763,8 +776,12 @@ $('btnSubmit').onclick = async () => {
     $('doneText').textContent = data.message;
     applyInit(data.init || await api('init', {})); // 送信の応答にメニュー情報が入っていれば、読み直しを省く
     clearError(); show('vDone');
-  } catch (e) { showError(e.message); }
-  finally { btn.disabled = false; btn.textContent = '注文を送信する'; }
+  } catch (e) {
+    showError(/^通信/.test(e.message)
+      ? e.message + '\nご注文が届いている場合があります。LINEのトークに確認のメッセージが届いていないか見てから、もう一度送信してください。'
+      : e.message);
+  }
+  finally { clearTimeout(slow); btn.disabled = false; btn.textContent = '注文を送信する'; }
 };
 $('btnClose').onclick = () => { if (!DEMO && liff.isInClient()) liff.closeWindow(); else renderMenu(); };
 $('btnAgain').onclick = () => renderMenu();
