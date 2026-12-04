@@ -319,6 +319,21 @@ function varietyCardsHtml(list, prefix, leftOf, leftLabel) {
         stepperHtml(prefix + '|' + p.id, soldOut ? 0 : 999, 1, ' data-kg="' + p.bag + '"') + '</div>').join('') + '</div>';
   }).join('');
 }
+/** 年間契約の目安価格：種類（白米・玄米など）ごとに、いちばん大きい袋の価格を10kgあたりで */
+function priceGuideHtml(v) {
+  const kinds = [];
+  S.products.filter(p => p.variety === v.name && p.bag > 0 && (p.annual || p.annual === undefined)).forEach(p => {
+    const k = p.kind || '';
+    const cur = kinds.find(x => x.kind === k);
+    if (!cur) kinds.push({ kind: k, bag: p.bag, price: p.price });
+    else if (p.bag > cur.bag) { cur.bag = p.bag; cur.price = p.price; }
+  });
+  const order = ['白米', '玄米'];
+  kinds.sort((a, b) => ((order.indexOf(a.kind) + 1) || 9) - ((order.indexOf(b.kind) + 1) || 9));
+  if (!kinds.length) return v.perKg ? '<div class="price">目安 ' + yen(Math.round(v.perKg * 10)) + ' / 10kg</div>' : '';
+  return '<div class="price">目安（10kgあたり）<br>' +
+    kinds.map(k => esc(k.kind) + ' ' + yen(Math.round(k.price / k.bag * 10))).join('　') + '</div>';
+}
 /** 年間契約の申込み：品種ごとのkg */
 function applyListHtml() {
   const step = S.settings.applyStep || 1;
@@ -328,7 +343,7 @@ function applyListHtml() {
     const max = Math.floor(v.annualLeft / step) * step;
     const leftText = max > 0 ? '' : '受付終了';
     return '<div class="item"><div><div class="name">' + esc(v.name) + '</div>' +
-      (v.perKg ? '<div class="price">目安 ' + yen(Math.round(v.perKg * 10)) + ' / 10kg（白米）</div>' : '') +
+      priceGuideHtml(v) +
       '<div class="left' + (max > 0 ? '' : ' none') + '" data-left="' + leftText + '">' + leftText + '</div></div>' +
       '<div style="display:flex;align-items:center;gap:6px">' + stepperHtml('a|' + v.name, max, step) + '<span class="muted">kg</span></div></div>';
   }).join('');
